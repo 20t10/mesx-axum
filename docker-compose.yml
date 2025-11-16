@@ -1,0 +1,65 @@
+# ใช้เวอร์ชันล่าสุดของ syntax
+version: '3.9'
+
+services:
+  # 1. Service ของ Rust Axum App
+  axum_app:
+    build:   # บอกให้ Compose ไป build จาก Dockerfile ใน folder นี้
+          context: .
+          target: development  # <--- เปลี่ยนเป็น stage 'development'
+      
+    container_name: mesx-axum-app
+    ports:
+      - "3000:3000"  # เชื่อม port 3000 ของเครื่อง host กับ port 3000 ของ container
+    environment:
+      # นี่คือส่วนสำคัญ: วิธีที่แอปของคุณจะเชื่อมต่อกับ DB และ Redis
+      # 'db' และ 'redis' คือชื่อ service ที่กำหนดด้านล่างนี้
+      - DATABASE_URL=postgresql://postgres:postgres:5432/mesxaxum
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - db      # สั่งให้รอจนกว่า service 'db' จะพร้อม
+      - redis   # สั่งให้รอจนกว่า service 'redis' จะพร้อม
+    restart: unless-stopped # ให้ restart อัตโนมัติถ้าล่ม (ยกเว้นเราสั่งหยุด)
+    # --- ส่วนที่เพิ่ม/แก้ไข ---
+    volumes:
+      # Mount โค้ดทั้ง project เข้าไปใน container
+      # ทำให้ container "เห็น" โค้ดที่เราแก้ทันที
+      - .:/usr/src/app
+      # ใช้ anonymous volume เพื่อป้องกันไม่ให้ target ที่ build
+      # ใน container ไปเขียนทับ target บนเครื่องเรา
+      - /usr/src/app/target
+
+    # Override คำสั่งเริ่มต้น:
+    # ให้ใช้ cargo-watch เฝ้าดูไฟล์ และรัน "cargo run" เมื่อมีการเปลี่ยนแปลง
+    command: cargo watch --poll -x run
+    # --- สิ้นสุดส่วนที่แก้ไข ---
+
+  # 2. Service ของ PostgreSQL
+  db:
+    image: postgres:16-alpine  # ใช้ image official ของ Postgres (alpine เล็ก)
+    container_name: mesx-axum-postgres-db
+    environment:
+      # ตั้งค่า User, Password, และ Database name ที่นี่
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=mesxaxum
+    volumes:
+      - postgres_data:/var/lib/postgresql/data # บันทึกข้อมูล DB ลงใน volume
+    ports:
+      - "5432:5432" # (Optional) เปิดให้เชื่อมต่อจากข้างนอก (เช่น ใช้ DBeaver)
+    restart: always
+
+  # 3. Service ของ Redis
+  redis:
+    image: redis:7-alpine  # ใช้ image official ของ Redis (alpine เล็ก)
+    container_name: my-redis
+    volumes:
+      - redis_data:/data # (Optional) ถ้าอยากให้ Redis จำข้อมูลไว้หลัง restart
+    ports:
+      - "6379:6379" # (Optional) เปิดให้เชื่อมต่อจากข้างนอก
+    restart: always
+
+# ส่วนที่กำหนด Volumes (พื้นที่เก็บข้อมูลถาวร)
+volumes:
+  postgres_data:
+  redis_data:
